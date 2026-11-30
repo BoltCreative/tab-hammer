@@ -27,7 +27,7 @@ Pick the gate by change class. Report the gate name and result when declaring wo
 
 Run it once on the final commit. CI (`.github/workflows/ci.yml`) runs the same checks on every pull request, split into parallel jobs: `checks` (typecheck, lint, format check, unit) and three `e2e` shards (`build:e2e` and a third of the Playwright suite each). Together they must stay equal to `npm run gate`, so a change to one changes the other. Its `gate` job is the check to require: it passes when the others did, or when a PR changes only Markdown (they're skipped then). The e2e suite launches its own throwaway Chromium profile per test, so tests run in parallel (a quarter of the cores locally, since each runs a whole Chromium; every core on CI); it never touches your own Chrome.
 
-The gate builds into `packages/extension/dist-e2e/` (`npm run build:e2e`), and the e2e fixture loads the extension from there. `~/.tab-hammer/dist` belongs to the developer's dev Chrome: every tree's `npm run dev` server writes it and that Chrome loads it, so never build into it from a gate or test run. Agents must never run `npm run dev` themselves; the developer runs the dev server. `dist/` is only the `npm run build` output. To run e2e alone, `npm run build:e2e` first; pass Playwright arguments after `--` (`npm run test:e2e -- tests/e2e/bridge.spec.ts`).
+The gate builds into `packages/extension/dist-e2e/` (`npm run build:e2e`), and the e2e fixture loads the extension from there. `~/.tab-hammer/dist` belongs to the developer's dev Chrome: every tree's `npm run dev` server writes it and that Chrome loads it, so never build into it from a gate or test run. Agents must never run `npm run dev` themselves; the dev server is the developer's (they start it, or Skullet starts it when it launches). `dist/` is only the `npm run build` output. To run e2e alone, `npm run build:e2e` first; pass Playwright arguments after `--` (`npm run test:e2e -- tests/e2e/bridge.spec.ts`).
 
 Agents must never run `npm run install-mcp`, `tab-hammer-mcp install`/`uninstall`, or `npm publish`: the installer writes into the developer's browser profile folders, the Windows registry, and their agent harness configs. Installer tests run against a fake machine in a temp folder (`packages/mcp/src/__tests__/fakeEnv.ts`), and the built-package test runs the CLI with a temp `HOME` and an empty `PATH`.
 
@@ -126,7 +126,7 @@ Sync lives in `src/background/sync/`, with pure logic in `src/model/sync/`.
 
 ### Optional maintainer tooling
 
-`.skullet/` holds config for Skullet, a dev-environment tool the maintainers use to run `npm run dev` as a service in whichever worktree they're working in. It's optional; nothing in the build or tests depends on it.
+`.skullet/` holds config for Skullet, a dev-environment tool the maintainers use to run `npm run dev` as a service in whichever worktree they're working in. Skullet starts it at the repo root when Skullet launches, and when the worktree running it is finished, relaunches it at the root, so a dev server is always running. It's optional; nothing in the build or tests depends on it.
 
 ## Tests
 
