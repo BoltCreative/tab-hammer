@@ -1,5 +1,7 @@
 // Tab Hammer's dev server, declared as a nexus service (SKULL-810).
 //
+// Auto-start: when Skullet launches, it starts `npm run dev` at the repo root.
+//
 // Singleton swap: activating `dev` in another tree stops the running `npm run dev` and relaunches it
 // there, on the same port (5174). Every tree's dev server writes the same folder
 // (~/.tab-hammer/dist, see vite.config.ts) and the manifest `key` pins the extension ID, so Chrome
@@ -7,14 +9,16 @@
 //
 //   skullet-cli wiring create tab-hammer dev tab-hammer=worktree:<name>   # or tab-hammer=root
 //
-// No `auto_start`: the user starts the dev server explicitly.
+// Restart at root: when the worktree running `dev` is finished, Skullet moves the service back to
+// the repo root and relaunches it there, so the dev server keeps running.
 {
   "services": {
     "dev": {
       "command": "npm run dev",
       "scope": "worktree",
       "singleton": true,
-      "restart_at_root": false,
+      "auto_start": true,
+      "restart_at_root": true,
       "default_port": 5174,
     },
   },
