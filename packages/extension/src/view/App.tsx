@@ -35,6 +35,7 @@ import {
   type LocalExpansion,
 } from '../model/visibleRows';
 import { draggedTabIds, planDrop } from '../model/moveSelection';
+import { selectedUrls } from '../model/selectedUrls';
 import { activateTab, applyMoveOps, closeTabs, focusWindow } from './chrome/chromeSource';
 import { useCollapseSetting } from './chrome/collapseSetting';
 import { useCurrentTabsSetting } from './chrome/currentTabsSetting';
@@ -321,12 +322,17 @@ export function App() {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, windowKey: null });
   };
+  const copyableUrls = useMemo(
+    () => selectedUrls(tree, selection.selected),
+    [tree, selection.selected],
+  );
   const actions = useHeaderActions({
     onPreviewsChanged: bumpPreviewEpoch,
     duplicateCount: duplicates.toClose.length,
     onCloseDuplicates: () => closeTabs(duplicates.toClose.flatMap((t) => t.tabId ?? [])),
     onOpenDevices: () => setDevicesOpen(true),
     onOpenShortcuts: () => setShortcutsOpen(true),
+    selectedUrls: copyableUrls,
     onNewWindow: () =>
       sendOpening({ cmd: 'newWindow', afterWindowId: currentWindow()?.id ?? null }),
   });
@@ -701,6 +707,15 @@ export function App() {
                 }
               },
             },
+            (() => {
+              const urls = selectedUrls(tree, new Set(rowMenu.keys));
+              return {
+                label: `Copy URLs (${urls.length})`,
+                title: "Copy these tabs' URLs to the clipboard, one per line",
+                disabled: urls.length === 0,
+                onSelect: () => actions.copyUrls(urls),
+              };
+            })(),
           ]}
         />
       )}

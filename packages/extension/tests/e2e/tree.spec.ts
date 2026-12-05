@@ -1,6 +1,12 @@
 import { expect, liveRow, synced, test } from './fixtures';
 
-type Setup = { winA: number; winB: number; groupedTabIds: [number, number]; lonelyTabId: number };
+type Setup = {
+  winA: number;
+  winB: number;
+  groupId: number;
+  groupedTabIds: [number, number];
+  lonelyTabId: number;
+};
 
 // Build a known layout from inside the extension's service worker (it has the tabs/tabGroups APIs),
 // resolving once the view shows it.
@@ -25,7 +31,13 @@ async function buildLayout(
     });
     await chrome.tabGroups.update(groupId, { title: 'Research', color: 'red' });
     const bTabs = await chrome.tabs.query({ windowId: b!.id });
-    return { winA: a!.id!, winB: b!.id!, groupedTabIds: grouped, lonelyTabId: bTabs[0]!.id! };
+    return {
+      winA: a!.id!,
+      winB: b!.id!,
+      groupId,
+      groupedTabIds: grouped,
+      lonelyTabId: bTabs[0]!.id!,
+    };
   });
   await synced(sw, view);
   return s;
@@ -227,6 +239,28 @@ test("right-clicking a window header copies all its tabs' URLs in tab order", as
   const item = view.getByRole('menuitem', { name: 'Copy all URLs (3)' });
   await item.click();
   await expect(view.getByTestId('context-menu')).toHaveCount(0);
+  await expect
+    .poll(() => view.evaluate(() => navigator.clipboard.readText()))
+    .toBe(expected.join('\n'));
+});
+
+test("the Actions menu copies the selected rows' tabs' URLs in outline order", async ({
+  context,
+  sw,
+  view,
+}) => {
+  await context.grantPermissions(['clipboard-read']);
+  const s = await buildLayout(sw, view);
+  const expected = await sw.evaluate(
+    async (ids) => Promise.all(ids.map(async (id) => (await chrome.tabs.get(id)).url)),
+    [...s.groupedTabIds, s.lonelyTabId],
+  );
+
+  // A group (both its tabs) plus a tab in another window.
+  await liveRow(view, 'group', s.groupId).click();
+  await liveRow(view, 'tab', s.lonelyTabId).click({ modifiers: ['ControlOrMeta'] });
+  await view.getByRole('button', { name: 'Actions' }).click();
+  await view.getByRole('menuitem', { name: 'Copy selected URLs (3)' }).click();
   await expect
     .poll(() => view.evaluate(() => navigator.clipboard.readText()))
     .toBe(expected.join('\n'));
