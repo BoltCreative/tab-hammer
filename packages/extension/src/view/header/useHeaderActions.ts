@@ -39,10 +39,12 @@ export interface HeaderActions {
   /** Stops the Refresh run in progress; undefined when none is running. */
   stop: (() => void) | undefined;
   stopping: boolean;
+  /** Copies URLs to the clipboard, one per line, reporting it in `status`. */
+  copyUrls: (urls: string[]) => void;
 }
 
 /**
- * The view's bulk actions (New window, Other devices, Close duplicates, Capture missing, Refresh
+ * The view's bulk actions (New window, Other devices, Close duplicates, Copy selected URLs, Capture missing, Refresh
  * all, Panel side and Open in every window when docked, Keyboard shortcuts, Clear previews) and
  * their live state. Owned by App, so the header's menu and the outline's background menu run the same ones.
  */
@@ -53,6 +55,7 @@ export function useHeaderActions(opts: {
   onOpenDevices: () => void; // shows the devices panel (other computers, checkpoints, sync)
   onNewWindow: () => void; // opens an empty Chrome window, its row after the focused window's
   onOpenShortcuts: () => void; // shows the Keyboard shortcuts sheet
+  selectedUrls: string[]; // the URLs of the selected rows' tabs, for Copy URLs
 }): HeaderActions {
   const {
     onPreviewsChanged,
@@ -61,10 +64,19 @@ export function useHeaderActions(opts: {
     onOpenDevices,
     onNewWindow,
     onOpenShortcuts,
+    selectedUrls,
   } = opts;
   const [clear, setClear] = useState<'idle' | 'clearing' | 'cleared' | 'failed'>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const [copied, setCopied] = useState<number | 'failed' | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      clearTimeout(copyTimer.current);
+    },
+    [],
+  );
   const refresh = useRefreshPreviews(onPreviewsChanged);
   const [panelOpensIn, setPanelOpensIn] = usePanelOpensIn();
   const refreshing = refresh.state.phase === 'running';
@@ -86,6 +98,23 @@ export function useHeaderActions(opts: {
       )
       .finally(() => {
         timer.current = setTimeout(() => setClear('idle'), CONFIRM_MS);
+      });
+  };
+
+  // One URL per line, in outline order.
+  const copyUrls = (urls: string[]) => {
+    clearTimeout(copyTimer.current);
+    navigator.clipboard
+      .writeText(urls.join('\n'))
+      .then(
+        () => setCopied(urls.length),
+        (err: unknown) => {
+          console.error('Tab Hammer: copying URLs failed', err);
+          setCopied('failed');
+        },
+      )
+      .finally(() => {
+        copyTimer.current = setTimeout(() => setCopied(null), CONFIRM_MS);
       });
   };
 
@@ -114,6 +143,16 @@ export function useHeaderActions(opts: {
         void onCloseDuplicates().catch((err: unknown) =>
           console.error('Tab Hammer: closing duplicates failed', err),
         ),
+    },
+    {
+      label:
+        selectedUrls.length === 0
+          ? 'Copy selected URLs'
+          : `Copy selected URLs (${selectedUrls.length})`,
+      title:
+        'Copy the URLs of the selected tabs, groups, and windows to the clipboard, one per line',
+      disabled: selectedUrls.length === 0,
+      onSelect: () => copyUrls(selectedUrls),
     },
     {
       label: 'Capture missing',
@@ -162,10 +201,17 @@ export function useHeaderActions(opts: {
   ];
 
   const clearStatus = clear === 'cleared' ? 'Cleared' : clear === 'failed' ? 'Clear failed' : '';
+  const copyStatus =
+    copied === 'failed'
+      ? 'Copy failed'
+      : copied === null
+        ? ''
+        : `Copied ${copied} ${copied === 1 ? 'URL' : 'URLs'}`;
   return {
     items,
-    status: clearStatus || refreshStatus(refresh.state),
+    status: copyStatus || clearStatus || refreshStatus(refresh.state),
     stop: refreshing ? refresh.stop : undefined,
     stopping: refresh.state.phase === 'running' && refresh.state.stopping,
+    copyUrls,
   };
 }
