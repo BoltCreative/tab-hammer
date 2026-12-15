@@ -89,10 +89,39 @@ export function liveDetails(snapshot: ChromeSnapshot, focusedWindowId: number | 
 }
 
 /**
+ * Takes the tabs about to close out of their groups first. Chrome saves every tab group, and a
+ * group whose tabs or window close stays in its saved-groups menu, out of the extension API's
+ * reach. Tab Hammer remembers the group itself and makes a new one when it reopens the tabs, so
+ * leaving Chrome's saved copy behind would add a same-named duplicate to that menu on every
+ * hibernate (or trash) and reopen. A group left empty by the ungroup is gone from Chrome.
+ */
+async function ungroupClosing(e: Effects): Promise<void> {
+  if (e.closeWindows.length === 0 && e.closeTabs.length === 0) return;
+  const windows = new Set(e.closeWindows);
+  const tabs = new Set(e.closeTabs);
+  const all = await chrome.tabs.query({}).catch(() => []);
+  const grouped = all
+    .filter(
+      (t) =>
+        t.id !== undefined &&
+        t.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE &&
+        (windows.has(t.windowId) || tabs.has(t.id)),
+    )
+    .map((t) => t.id!);
+  if (grouped.length === 0) return;
+  // One call for all; if Chrome refuses it (a tab already gone), each on its own. A tab that
+  // can't be ungrouped still closes.
+  await chrome.tabs
+    .ungroup(grouped as [number, ...number[]])
+    .catch(() => Promise.all(grouped.map((id) => chrome.tabs.ungroup(id).catch(() => undefined))));
+}
+
+/**
  * Closes what a model op says to close, and hands back what Chrome refused to close: already
  * gone, or a page cancelled the close.
  */
 export async function runEffects(e: Effects): Promise<Effects> {
+  await ungroupClosing(e);
   const failed: Effects = { closeWindows: [], closeTabs: [] };
   await Promise.all([
     ...e.closeWindows.map((id) =>
