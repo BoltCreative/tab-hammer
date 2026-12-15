@@ -123,6 +123,28 @@ function chromeWindows(sw: Worker, except: number[] = []) {
 }
 
 /**
+ * From now on, records the tabs Tab Hammer asks Chrome to ungroup. Recorded, not observed: Chrome
+ * reports a closing window's tabs leaving their group too, but keeps that group saved.
+ */
+function recordUngroups(sw: Worker): Promise<void> {
+  return sw.evaluate(() => {
+    const seen: number[] = [];
+    (globalThis as { ungroupedTabs?: number[] }).ungroupedTabs = seen;
+    const ungroup = chrome.tabs.ungroup.bind(chrome.tabs);
+    chrome.tabs.ungroup = ((ids: number | number[]) => {
+      seen.push(...(Array.isArray(ids) ? ids : [ids]));
+      return ungroup(ids as [number, ...number[]]);
+    }) as typeof chrome.tabs.ungroup;
+  });
+}
+
+function ungrouped(sw: Worker): Promise<number[]> {
+  return sw.evaluate(() =>
+    [...((globalThis as { ungroupedTabs?: number[] }).ungroupedTabs ?? [])].sort((x, y) => x - y),
+  );
+}
+
+/**
  * How many window records the outline holds, and how many are in the trash. A window Tab Hammer
  * closes itself must not come back as a second record (a provisional one Chrome's removal trashes).
  */
@@ -151,10 +173,14 @@ test('hibernating a window closes it and keeps its rows; opening it restores ord
   const { a, rec } = await windowARecord(sw);
   const tabIds = rec.tabs.map((t) => t.id);
   const counts = await recordCounts(sw);
+  const groupedTabs = rec.tabs.filter((t) => t.groupId !== undefined).map((t) => t.chromeTabId!);
+  await recordUngroups(sw);
 
   await outlineCommand(sw, { cmd: 'hibernate', ids: [rec.id] });
 
   await expect.poll(async () => (await chromeWindows(sw)).some((w) => w.id === a)).toBe(false);
+  // Its tabs left their group before closing, so Chrome keeps no saved copy of it to duplicate.
+  await expect.poll(() => ungrouped(sw)).toEqual(groupedTabs.sort((x, y) => x - y));
   expect(await recordCounts(sw)).toEqual({ records: counts.records, trashed: 0 });
   const hibernated = await recordById(sw, rec.id);
   expect({
